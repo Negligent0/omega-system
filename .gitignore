@@ -1,0 +1,29 @@
+# Ortam ve gizli kimlik dosyaları
+.env
+credentials.json
+token.json
+
+# Veritabanı ve yerel durum
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Python derleme ve sanal ortam
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Egabot Obsidian hafıza kayıtları (.gitkeep hariç)
+memory_vault/*.md
+!memory_vault/.gitkeep
+
+# macOS ve IDE artıkları
+.DS_Store
+.vscode/
+.idea/
+*.log
