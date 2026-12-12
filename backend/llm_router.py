@@ -117,11 +117,26 @@ class LLMRouter:
                     result.tokens_used,
                 )
                 self.db.record_token_usage(result.tokens_used, result.model_used)
+                self.db.log_model_event(
+                    model_used=result.model_used,
+                    provider=result.provider,
+                    tier=tier,
+                    tokens_used=result.tokens_used,
+                    success=True,
+                )
                 return result
 
             except Exception as exc:
                 err_msg = f"{spec.provider}:{spec.model_id} -> {type(exc).__name__}: {exc}"
                 errors.append(err_msg)
+                self.db.log_model_event(
+                    model_used=f"{spec.provider}/{spec.model_id}",
+                    provider=spec.provider,
+                    tier=tier,
+                    tokens_used=0,
+                    success=False,
+                    fallback_reason=f"{type(exc).__name__}: {exc}",
+                )
                 logger.warning("Model başarısız, sıradaki yedeğe geçiliyor: %s", err_msg)
 
         logger.error("Tüm uzak modeller başarısız oldu, çevrimdışı mod devrede: %s", "; ".join(errors))

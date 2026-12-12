@@ -26,9 +26,11 @@ venv/
 env/
 .pytest_cache/
 
-# Egabot Obsidian hafıza kayıtları (.gitkeep hariç)
+# Egabot Obsidian hafıza kayıtları ve dışa aktarımlar (.gitkeep hariç)
 memory_vault/*.md
 !memory_vault/.gitkeep
+exports/*
+!exports/.gitkeep
 
 # macOS ve IDE artıkları
 .DS_Store
