@@ -77,6 +77,12 @@ def serve_index() -> FileResponse:
     return FileResponse(FRONTEND_DIR / "index.html")
 
 
+@app.get("/api/health")
+def health_check() -> dict[str, str]:
+    """Masaüstü kabuğunun (desktop_app.py) sunucu hazırlığını doğrulaması için uç nokta."""
+    return {"status": "ok"}
+
+
 @app.get("/api/state")
 def get_campus_state() -> dict[str, Any]:
     """3B Külliye sahnesi ve Overwatch/GLaDOS HUD için tam sistem durumunu döndürür."""

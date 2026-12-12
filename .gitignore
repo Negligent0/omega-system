@@ -9,6 +9,14 @@ token.json
 *.sqlite
 *.sqlite3
 
+# macOS uygulama paketleri ve derleme artıkları
+*.app
+*.app/
+*.icns
+*.iconset/
+build/
+dist/
+
 # Python derleme ve sanal ortam
 __pycache__/
 *.py[cod]
