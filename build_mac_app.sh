@@ -37,11 +37,11 @@ TMP_ICON_DIR="$(mktemp -d)"
 ICONSET_DIR="${TMP_ICON_DIR}/AppIcon.iconset"
 mkdir -p "$ICONSET_DIR"
 
-qlmanage -t -s 1024 -o "$TMP_ICON_DIR" "$ICON_SVG" >/dev/null 2>&1
-MASTER_PNG="${TMP_ICON_DIR}/omega_icon.svg.png"
+python3 "${PROJECT_DIR}/assets/generate_icon.py" "${TMP_ICON_DIR}/omega_icon_1024.png"
+MASTER_PNG="${TMP_ICON_DIR}/omega_icon_1024.png"
 
 if [[ ! -f "$MASTER_PNG" ]]; then
-  echo "[OMEGA BUILD] HATA: SVG ikonu PNG formatına dönüştürülemedi."
+  echo "[OMEGA BUILD] HATA: OMEGA ikonu üretilemedi."
   rm -rf "$TMP_ICON_DIR"
   exit 1
 fi
