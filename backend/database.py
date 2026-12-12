@@ -295,6 +295,27 @@ class Database:
                     value TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS tasks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    assigned_egabot TEXT NOT NULL DEFAULT 'OMEGA-Core',
+                    status TEXT NOT NULL DEFAULT 'todo',
+                    source_council_id INTEGER,
+                    created_at TEXT NOT NULL,
+                    completed_at TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS model_telemetry (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    model_used TEXT NOT NULL,
+                    provider TEXT NOT NULL,
+                    tier INTEGER NOT NULL,
+                    tokens_used INTEGER NOT NULL DEFAULT 0,
+                    success INTEGER NOT NULL DEFAULT 1,
+                    fallback_reason TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
                 """
             )
             self._seed_defaults(conn)
@@ -611,3 +632,112 @@ class Database:
                     item["participants"] = []
                 results.append(item)
             return results
+
+    def get_council_log(self, log_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM council_logs WHERE id = ?", (log_id,)
+            ).fetchone()
+            if not row:
+                return None
+            item = dict(row)
+            try:
+                item["council_response"] = json.loads(item["council_response_json"])
+            except json.JSONDecodeError:
+                item["council_response"] = {}
+            return item
+
+    # --- Görev Panosu (Tasks) Sorguları ---
+    def list_tasks(self) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM tasks ORDER BY CASE status WHEN 'todo' THEN 0 ELSE 1 END, id DESC"
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def create_task(
+        self,
+        title: str,
+        assigned_egabot: str = "OMEGA-Core",
+        source_council_id: int | None = None,
+    ) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO tasks (title, assigned_egabot, status, source_council_id, created_at)
+                VALUES (?, ?, 'todo', ?, ?)
+                """,
+                (title.strip(), assigned_egabot, source_council_id, now),
+            )
+            row = conn.execute(
+                "SELECT * FROM tasks WHERE id = ?", (cur.lastrowid,)
+            ).fetchone()
+            return dict(row)
+
+    def toggle_task(self, task_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            if not row:
+                return None
+            new_status = "done" if row["status"] == "todo" else "todo"
+            completed_at = utc_now_iso() if new_status == "done" else None
+            conn.execute(
+                "UPDATE tasks SET status = ?, completed_at = ? WHERE id = ?",
+                (new_status, completed_at, task_id),
+            )
+            updated = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            return dict(updated) if updated else None
+
+    def delete_task(self, task_id: int) -> bool:
+        with self.connect() as conn:
+            cur = conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+            return cur.rowcount > 0
+
+    # --- Model Telemetri & Fallback Kayıtları ---
+    def log_model_event(
+        self,
+        model_used: str,
+        provider: str,
+        tier: int,
+        tokens_used: int,
+        success: bool,
+        fallback_reason: str = "",
+    ) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO model_telemetry
+                (model_used, provider, tier, tokens_used, success, fallback_reason, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    model_used,
+                    provider,
+                    tier,
+                    max(0, tokens_used),
+                    1 if success else 0,
+                    fallback_reason[:200],
+                    utc_now_iso(),
+                ),
+            )
+
+    def get_daily_telemetry(self) -> list[dict[str, Any]]:
+        today_prefix = utc_now_iso()[:10]
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    model_used,
+                    provider,
+                    SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) AS ok_calls,
+                    SUM(CASE WHEN success = 0 THEN 1 ELSE 0 END) AS fallback_errors,
+                    SUM(tokens_used) AS tokens
+                FROM model_telemetry
+                WHERE created_at LIKE ?
+                GROUP BY model_used, provider
+                ORDER BY ok_calls DESC, fallback_errors DESC
+                """,
+                (f"{today_prefix}%",),
+            ).fetchall()
+            return [dict(r) for r in rows]
