@@ -1,7 +1,6 @@
 /**
- * OMEGA System — Three.js 3B Yapay Zeka Külliyesi ve Çevre Düzenlemesi
- * MacBook Air M1 optimizasyonu: düşük çekim çağrısı (InstancedMesh), 256px prosedürel doku,
- * capped DPR (<= 1.5), low-power WebGL ve Gündüz / Gün Batımı / Gece ışık modları.
+ * OMEGA System — Three.js 3B Yapay Zeka Külliyesi ve Tam İşlevli Komuta Merkezi
+ * MacBook Air M1 optimizasyonu: InstancedMesh, 256px prosedürel çim, DPR <= 1.5, low-power WebGL.
  */
 
 import * as THREE from "three";
@@ -9,7 +8,17 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const container = document.getElementById("canvas-container");
 
-// --- Işık ve Atmosfer Profilleri (0 ekstra GPU yükü) ---
+const BUILDING_TO_AGENT = {
+  "Rektörlük Meclis Salonu": "egabot-Forums",
+  "Bilim Fakültesi": "egabot-Science",
+  "Teknoloji Fakültesi": "egabot-Technologies",
+  "Endüstri Atölyesi": "egabot-Industries",
+  "Eğitim Enstitüsü": "egabot-Education",
+  "Sosyal Koordinasyon Merkezi": "egabot-Social",
+  "Kültür ve Kurgu Stüdyosu": "egabot-Entertainment",
+  "Mimarlık Ofisi": "egabot-Building",
+};
+
 const LIGHTING_PRESETS = {
   dusk: {
     label: "Gün Batımı",
@@ -59,18 +68,10 @@ let currentPresetIdx = 0;
 
 // --- Three.js Sahne Kurulumu ---
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(
-  46,
-  window.innerWidth / window.innerHeight,
-  0.1,
-  300
-);
+const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 300);
 camera.position.set(0, 34, 48);
 
-const renderer = new THREE.WebGLRenderer({
-  antialias: true,
-  powerPreference: "low-power",
-});
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "low-power" });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
@@ -85,6 +86,12 @@ controls.dampingFactor = 0.06;
 controls.maxPolarAngle = Math.PI / 2.12;
 controls.minDistance = 14;
 controls.maxDistance = 95;
+
+let cameraFocusTarget = null;
+
+function focusCameraOn(x, z) {
+  cameraFocusTarget = new THREE.Vector3(x, 0, z);
+}
 
 // --- Işıklandırma ---
 const hemiLight = new THREE.HemisphereLight(0xffd2a6, 0x1f3628, 0.95);
@@ -104,7 +111,7 @@ const coreGlow = new THREE.PointLight(0xf97316, 2.0, 28);
 coreGlow.position.set(0, 10.5, 0);
 scene.add(coreGlow);
 
-// --- Hafif 256x256 Prosedürel Çim Dokusu (~0.2 MB VRAM) ---
+// --- 256x256 Prosedürel Çim Dokusu ---
 function createGrassTexture() {
   const c = document.createElement("canvas");
   c.width = 256;
@@ -112,8 +119,6 @@ function createGrassTexture() {
   const ctx = c.getContext("2d");
   ctx.fillStyle = "#2b4632";
   ctx.fillRect(0, 0, 256, 256);
-
-  // Deterministik hafif organik ton varyasyonu
   let seed = 42;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) % 4294967296;
@@ -123,8 +128,7 @@ function createGrassTexture() {
     const x = rand() * 256;
     const y = rand() * 256;
     const r = 1 + rand() * 3.5;
-    const shade = rand() > 0.5 ? "rgba(63, 104, 68, 0.28)" : "rgba(26, 46, 31, 0.25)";
-    ctx.fillStyle = shade;
+    ctx.fillStyle = rand() > 0.5 ? "rgba(63, 104, 68, 0.28)" : "rgba(26, 46, 31, 0.25)";
     ctx.fillRect(x, y, r, r);
   }
   const tex = new THREE.CanvasTexture(c);
@@ -135,41 +139,28 @@ function createGrassTexture() {
 }
 
 // --- Doğal Kampüs Zemini, Meydan, Yansıtıcı Havuz ve Yollar ---
-const grassMat = new THREE.MeshStandardMaterial({
-  map: createGrassTexture(),
-  roughness: 0.94,
-  metalness: 0.02,
-});
-const ground = new THREE.Mesh(new THREE.CircleGeometry(58, 56), grassMat);
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(58, 56),
+  new THREE.MeshStandardMaterial({ map: createGrassTexture(), roughness: 0.94, metalness: 0.02 })
+);
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-// Taş kaplı merkezi Rektörlük Meydanı
-const stoneMat = new THREE.MeshStandardMaterial({
-  color: 0x334155,
-  roughness: 0.85,
-  metalness: 0.08,
-});
+const stoneMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, metalness: 0.08 });
 const plaza = new THREE.Mesh(new THREE.CylinderGeometry(11.4, 11.8, 0.16, 40), stoneMat);
 plaza.position.y = 0.08;
 plaza.receiveShadow = true;
 scene.add(plaza);
 
-// Rektörlük çevresi ince yansıtıcı su halkası
 const waterRing = new THREE.Mesh(
   new THREE.RingGeometry(6.3, 8.2, 48),
-  new THREE.MeshStandardMaterial({
-    color: 0x1e4e68,
-    roughness: 0.16,
-    metalness: 0.55,
-  })
+  new THREE.MeshStandardMaterial({ color: 0x1e4e68, roughness: 0.16, metalness: 0.55 })
 );
 waterRing.rotation.x = -Math.PI / 2;
 waterRing.position.y = 0.17;
 scene.add(waterRing);
 
-// Ana kampüs ring yolu (taş yürüyüş halkası)
 const ringPath = new THREE.Mesh(
   new THREE.RingGeometry(13.6, 15.8, 56),
   new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 })
@@ -179,18 +170,15 @@ ringPath.position.y = 0.05;
 ringPath.receiveShadow = true;
 scene.add(ringPath);
 
-// 4 ana eksen yürüyüş yolu (Kuzey-Güney-Doğu-Batı + çapraz bağlantılar)
 const pathMat = new THREE.MeshStandardMaterial({ color: 0x3f4e63, roughness: 0.9 });
 for (let i = 0; i < 4; i++) {
-  const angle = (i * Math.PI) / 4;
   const walkway = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.06, 68), pathMat);
   walkway.position.y = 0.03;
-  walkway.rotation.y = angle;
+  walkway.rotation.y = (i * Math.PI) / 4;
   walkway.receiveShadow = true;
   scene.add(walkway);
 }
 
-// --- 2026-Dönemi Yükseltilmiş Fütüristik Çevre Duvarları & Kapılar (Instanced) ---
 const lampHeadMat = new THREE.MeshStandardMaterial({
   color: 0xfef3c7,
   emissive: 0xf59e0b,
@@ -202,19 +190,10 @@ function buildPerimeterWallsAndLamps() {
   const wallRadius = 43.5;
   const totalSegs = 32;
   const wallGeo = new THREE.BoxGeometry(8.2, 2.3, 0.85);
-  const wallMat = new THREE.MeshStandardMaterial({
-    color: 0x263244,
-    roughness: 0.65,
-    metalness: 0.25,
-  });
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x263244, roughness: 0.65, metalness: 0.25 });
   const trimGeo = new THREE.BoxGeometry(8.25, 0.16, 0.95);
-  const trimMat = new THREE.MeshStandardMaterial({
-    color: 0x38bdf8,
-    emissive: 0x0ea5e9,
-    emissiveIntensity: 0.45,
-  });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.45 });
 
-  // 4 ana kapı boşluğu bırak (0, 8, 16, 24)
   const wallIndices = [];
   for (let i = 0; i < totalSegs; i++) {
     if (i % 8 !== 0) wallIndices.push(i);
@@ -231,44 +210,37 @@ function buildPerimeterWallsAndLamps() {
     dummy.rotation.set(0, -a + Math.PI / 2, 0);
     dummy.updateMatrix();
     wallsInst.setMatrixAt(idx, dummy.matrix);
-
     dummy.position.y = 2.35;
     dummy.updateMatrix();
     trimsInst.setMatrixAt(idx, dummy.matrix);
   });
   scene.add(wallsInst, trimsInst);
 
-  // 4 ana giriş kapısı kemeri
   for (let g = 0; g < 4; g++) {
     const a = (g * Math.PI) / 2;
     const gate = new THREE.Group();
     gate.position.set(Math.cos(a) * wallRadius, 0, Math.sin(a) * wallRadius);
     gate.rotation.y = -a + Math.PI / 2;
-
     const pLeft = new THREE.Mesh(new THREE.BoxGeometry(0.9, 4.2, 1.1), wallMat);
     pLeft.position.set(-3.6, 2.1, 0);
     pLeft.castShadow = true;
     const pRight = pLeft.clone();
     pRight.position.x = 3.6;
-
     const lintel = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.65, 1.2), wallMat);
     lintel.position.set(0, 4.3, 0);
     const glowBar = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.14, 1.25), trimMat);
     glowBar.position.set(0, 3.95, 0);
-
     gate.add(pLeft, pRight, lintel, glowBar);
     scene.add(gate);
   }
 
-  // Ring yolu boyunca 16 minimalist güneş enerjili kampüs lambası (Instanced -> 2 draw call)
   const lampCount = 16;
-  const poleGeo = new THREE.CylinderGeometry(0.08, 0.11, 2.5, 6);
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.4 });
-  const headGeo = new THREE.SphereGeometry(0.22, 8, 8);
-
-  const poles = new THREE.InstancedMesh(poleGeo, poleMat, lampCount);
-  const heads = new THREE.InstancedMesh(headGeo, lampHeadMat, lampCount);
-
+  const poles = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.08, 0.11, 2.5, 6),
+    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.4 }),
+    lampCount
+  );
+  const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.22, 8, 8), lampHeadMat, lampCount);
   for (let i = 0; i < lampCount; i++) {
     const a = (i / lampCount) * Math.PI * 2 + 0.18;
     const r = 16.4;
@@ -276,7 +248,6 @@ function buildPerimeterWallsAndLamps() {
     dummy.rotation.set(0, 0, 0);
     dummy.updateMatrix();
     poles.setMatrixAt(i, dummy.matrix);
-
     dummy.position.y = 2.6;
     dummy.updateMatrix();
     heads.setMatrixAt(i, dummy.matrix);
@@ -285,26 +256,22 @@ function buildPerimeterWallsAndLamps() {
 }
 buildPerimeterWallsAndLamps();
 
-// --- InstancedMesh Ağaçlar ve Çalılar (Binalar & 12 Parsel ile Çakışmaz) ---
 function buildCampusFoliage(avoidPoints) {
   const isClear = (x, z, minDist) => {
     const r = Math.hypot(x, z);
     if (r < 11.8 || r > 40.5) return false;
-    if (r > 13.0 && r < 16.8) return false; // ring yolu boş kalsın
-    if (Math.abs(x) < 2.1 || Math.abs(z) < 2.1) return false; // ana yollar boş kalsın
+    if (r > 13.0 && r < 16.8) return false;
+    if (Math.abs(x) < 2.1 || Math.abs(z) < 2.1) return false;
     for (const pt of avoidPoints) {
       if (Math.hypot(x - pt.x, z - pt.z) < (pt.r || minDist)) return false;
     }
     return true;
   };
-
-  // Deterministik yerleşim (her açılışta düzenli, doğal peyzaj)
   let seed = 2026;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) % 4294967296;
     return seed / 4294967296;
   };
-
   const treeSpots = [];
   for (let tries = 0; tries < 500 && treeSpots.length < 48; tries++) {
     const angle = rand() * Math.PI * 2;
@@ -315,20 +282,24 @@ function buildCampusFoliage(avoidPoints) {
     if (treeSpots.some((t) => Math.hypot(x - t.x, z - t.z) < 3.4)) continue;
     treeSpots.push({ x, z, scale: 0.78 + rand() * 0.52, type: rand() > 0.45 ? "pine" : "oak" });
   }
-
-  const trunkGeo = new THREE.CylinderGeometry(0.16, 0.26, 1.5, 6);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.92 });
-  const pineGeo = new THREE.ConeGeometry(1.15, 3.2, 7);
-  const pineMat = new THREE.MeshStandardMaterial({ color: 0x245536, roughness: 0.88 });
-  const oakGeo = new THREE.DodecahedronGeometry(1.25, 0);
-  const oakMat = new THREE.MeshStandardMaterial({ color: 0x356e43, roughness: 0.86 });
-
   const pines = treeSpots.filter((t) => t.type === "pine");
   const oaks = treeSpots.filter((t) => t.type === "oak");
 
-  const trunksInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeSpots.length);
-  const pinesInst = new THREE.InstancedMesh(pineGeo, pineMat, Math.max(1, pines.length));
-  const oaksInst = new THREE.InstancedMesh(oakGeo, oakMat, Math.max(1, oaks.length));
+  const trunksInst = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.16, 0.26, 1.5, 6),
+    new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.92 }),
+    treeSpots.length
+  );
+  const pinesInst = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(1.15, 3.2, 7),
+    new THREE.MeshStandardMaterial({ color: 0x245536, roughness: 0.88 }),
+    Math.max(1, pines.length)
+  );
+  const oaksInst = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(1.25, 0),
+    new THREE.MeshStandardMaterial({ color: 0x356e43, roughness: 0.86 }),
+    Math.max(1, oaks.length)
+  );
   trunksInst.castShadow = true;
   pinesInst.castShadow = true;
   oaksInst.castShadow = true;
@@ -341,7 +312,6 @@ function buildCampusFoliage(avoidPoints) {
     dummy.updateMatrix();
     trunksInst.setMatrixAt(i, dummy.matrix);
   });
-
   pines.forEach((t, i) => {
     dummy.position.set(t.x, 2.75 * t.scale, t.z);
     dummy.scale.setScalar(t.scale);
@@ -349,7 +319,6 @@ function buildCampusFoliage(avoidPoints) {
     dummy.updateMatrix();
     pinesInst.setMatrixAt(i, dummy.matrix);
   });
-
   oaks.forEach((t, i) => {
     dummy.position.set(t.x, 2.45 * t.scale, t.z);
     dummy.scale.set(t.scale * 1.1, t.scale * 0.88, t.scale * 1.1);
@@ -358,9 +327,6 @@ function buildCampusFoliage(avoidPoints) {
     oaksInst.setMatrixAt(i, dummy.matrix);
   });
 
-  // 28 alçak süs çalısı (tek InstancedMesh)
-  const bushGeo = new THREE.IcosahedronGeometry(0.65, 0);
-  const bushMat = new THREE.MeshStandardMaterial({ color: 0x3f7a4c, roughness: 0.9 });
   const bushSpots = [];
   for (let tries = 0; tries < 250 && bushSpots.length < 28; tries++) {
     const a = rand() * Math.PI * 2;
@@ -370,7 +336,11 @@ function buildCampusFoliage(avoidPoints) {
     if (!isClear(x, z, 4.2)) continue;
     bushSpots.push({ x, z, s: 0.65 + rand() * 0.55 });
   }
-  const bushesInst = new THREE.InstancedMesh(bushGeo, bushMat, Math.max(1, bushSpots.length));
+  const bushesInst = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(0.65, 0),
+    new THREE.MeshStandardMaterial({ color: 0x3f7a4c, roughness: 0.9 }),
+    Math.max(1, bushSpots.length)
+  );
   bushSpots.forEach((b, i) => {
     dummy.position.set(b.x, 0.36 * b.s, b.z);
     dummy.scale.set(b.s * 1.2, b.s * 0.75, b.s * 1.2);
@@ -384,7 +354,6 @@ function buildCampusFoliage(avoidPoints) {
   return grp;
 }
 
-// --- Dinamik Gruplar ---
 const buildingsGroup = new THREE.Group();
 const parcelsGroup = new THREE.Group();
 const foliageGroup = new THREE.Group();
@@ -396,13 +365,14 @@ const buildingLocations = new Map();
 const agentMeshes = new Map();
 let rotatingCoreRing = null;
 let foliageInitialized = false;
+let latestState = null;
 
 function createLabelSprite(text, color = "#e2e8f0") {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 56;
   const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "rgba(7, 11, 17, 0.8)";
+  ctx.fillStyle = "rgba(7, 11, 17, 0.82)";
   ctx.fillRect(8, 8, 240, 40);
   ctx.strokeStyle = color;
   ctx.lineWidth = 2;
@@ -412,7 +382,6 @@ function createLabelSprite(text, color = "#e2e8f0") {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(text.slice(0, 22), 128, 28);
-
   const texture = new THREE.CanvasTexture(canvas);
   const sprite = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false })
@@ -422,9 +391,7 @@ function createLabelSprite(text, color = "#e2e8f0") {
 }
 
 function clearGroup(group) {
-  while (group.children.length > 0) {
-    group.remove(group.children[0]);
-  }
+  while (group.children.length > 0) group.remove(group.children[0]);
 }
 
 function buildCampusStructures(buildings, parcels) {
@@ -434,7 +401,6 @@ function buildCampusStructures(buildings, parcels) {
   clickableObjects.length = 0;
   rotatingCoreRing = null;
 
-  // 12 Dinamik Parsel Pad'i
   for (const parcel of parcels) {
     const padColor = parcel.occupied ? 0xfacc15 : 0x38bdf8;
     const pad = new THREE.Mesh(
@@ -457,17 +423,8 @@ function buildCampusStructures(buildings, parcels) {
     }
   }
 
-  // Binaları inşa et (2026-era cam, beton ve ışıklı şerit malzemeleri)
-  const concreteMat = new THREE.MeshStandardMaterial({
-    color: 0x2b3648,
-    metalness: 0.22,
-    roughness: 0.62,
-  });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x16293d,
-    metalness: 0.72,
-    roughness: 0.18,
-  });
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0x2b3648, metalness: 0.22, roughness: 0.62 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x16293d, metalness: 0.72, roughness: 0.18 });
   const plinthMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 });
 
   for (const b of buildings) {
@@ -483,35 +440,23 @@ function buildCampusStructures(buildings, parcels) {
     });
 
     let labelY = 5.4;
-
     if (b.name === "Rektörlük Meclis Salonu") {
       const base = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 5.7, 4.0, 8), concreteMat);
       base.position.y = 2.0;
       base.castShadow = true;
-      base.receiveShadow = true;
       grp.add(base);
-
       const glassBand = new THREE.Mesh(new THREE.CylinderGeometry(4.95, 5.15, 1.4, 8), glassMat);
       glassBand.position.y = 2.5;
       grp.add(glassBand);
-
       const dome = new THREE.Mesh(
         new THREE.SphereGeometry(3.6, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2),
-        new THREE.MeshStandardMaterial({
-          color: 0x162032,
-          emissive: accent,
-          emissiveIntensity: 0.28,
-          metalness: 0.55,
-          roughness: 0.25,
-        })
+        new THREE.MeshStandardMaterial({ color: 0x162032, emissive: accent, emissiveIntensity: 0.28, metalness: 0.55, roughness: 0.25 })
       );
       dome.position.y = 4.0;
       grp.add(dome);
-
       const spire = new THREE.Mesh(new THREE.ConeGeometry(0.6, 4.3, 6), accentMat);
       spire.position.y = 9.1;
       grp.add(spire);
-
       rotatingCoreRing = new THREE.Mesh(
         new THREE.TorusGeometry(6.3, 0.13, 10, 48),
         new THREE.MeshBasicMaterial({ color: 0xf97316 })
@@ -521,12 +466,9 @@ function buildCampusStructures(buildings, parcels) {
       grp.add(rotatingCoreRing);
       labelY = 12.4;
     } else if (b.name === "Cami") {
-      // Avlu tabanı
       const court = new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.2, 7.8), plinthMat);
       court.position.y = 0.1;
-      court.receiveShadow = true;
       grp.add(court);
-
       const hall = new THREE.Mesh(
         new THREE.BoxGeometry(5.2, 3.0, 5.2),
         new THREE.MeshStandardMaterial({ color: 0xdbe4ee, roughness: 0.72 })
@@ -534,19 +476,12 @@ function buildCampusStructures(buildings, parcels) {
       hall.position.y = 1.65;
       hall.castShadow = true;
       grp.add(hall);
-
       const dome = new THREE.Mesh(
         new THREE.SphereGeometry(2.3, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2),
-        new THREE.MeshStandardMaterial({
-          color: 0x10b981,
-          emissive: 0x059669,
-          emissiveIntensity: 0.25,
-          roughness: 0.35,
-        })
+        new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 0.25, roughness: 0.35 })
       );
       dome.position.y = 3.15;
       grp.add(dome);
-
       const minaret = new THREE.Mesh(
         new THREE.CylinderGeometry(0.32, 0.42, 7.4, 10),
         new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55 })
@@ -554,32 +489,22 @@ function buildCampusStructures(buildings, parcels) {
       minaret.position.set(2.9, 3.7, -2.5);
       minaret.castShadow = true;
       grp.add(minaret);
-
       const tip = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.3, 10), accentMat);
       tip.position.set(2.9, 8.0, -2.5);
       grp.add(tip);
       labelY = 9.4;
     } else if (b.category === "social") {
-      // OMEGA Cafe & OMEGA Restaurant + açık hava teras şemsiyeleri
       const deck = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.8, 0.2, 12), plinthMat);
       deck.position.y = 0.1;
-      deck.receiveShadow = true;
       grp.add(deck);
-
       const pavilion = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.4, 2.7, 8), glassMat);
       pavilion.position.y = 1.5;
       pavilion.castShadow = true;
       grp.add(pavilion);
-
       const roof = new THREE.Mesh(new THREE.ConeGeometry(3.8, 1.35, 8), accentMat);
       roof.position.y = 3.5;
       grp.add(roof);
-
-      // 2 küçük bahçe masası/şemsiyesi
-      for (const offset of [
-        [-3.4, 2.6],
-        [3.4, 2.6],
-      ]) {
+      for (const offset of [[-3.4, 2.6], [3.4, 2.6]]) {
         const umbPole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 6), plinthMat);
         umbPole.position.set(offset[0], 0.85, offset[1]);
         const umbTop = new THREE.Mesh(
@@ -595,31 +520,24 @@ function buildCampusStructures(buildings, parcels) {
       tower.position.y = 2.7;
       tower.castShadow = true;
       grp.add(tower);
-
       const glassRing = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.15, 1.6, 8), glassMat);
       glassRing.position.y = 3.4;
       grp.add(glassRing);
-
       const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.85), accentMat);
       beacon.position.y = 6.3;
       grp.add(beacon);
       labelY = 8.0;
     } else {
-      // 2026-era Fakülte binaları (kaide + beton gövde + cam cephe bandı + ışıklı çatı şeridi)
       const step = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.25, 4.8), plinthMat);
       step.position.y = 0.125;
-      step.receiveShadow = true;
       grp.add(step);
-
       const block = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.2, 4.0), concreteMat);
       block.position.y = 1.85;
       block.castShadow = true;
       grp.add(block);
-
       const windowBand = new THREE.Mesh(new THREE.BoxGeometry(4.48, 1.1, 4.08), glassMat);
       windowBand.position.y = 2.1;
       grp.add(windowBand);
-
       const trim = new THREE.Mesh(new THREE.BoxGeometry(4.55, 0.24, 4.15), accentMat);
       trim.position.y = 3.55;
       grp.add(trim);
@@ -640,7 +558,6 @@ function buildCampusStructures(buildings, parcels) {
     buildingsGroup.add(grp);
   }
 
-  // Ağaçları ve çalıları yalnızca ilk yüklemede (bina & parsel koordinatlarını koruyarak) yerleştir
   if (!foliageInitialized) {
     const avoid = [
       ...buildings.map((b) => ({ x: b.pos_x, z: b.pos_z, r: b.name === "Cami" ? 7.2 : 5.8 })),
@@ -673,27 +590,19 @@ function syncEgabotMeshes(egabots) {
     if (!agentMeshes.has(ag.name)) {
       const grp = new THREE.Group();
       const color = new THREE.Color(ag.color || "#38bdf8");
-
       const body = new THREE.Mesh(
         new THREE.CapsuleGeometry(0.42, 0.78, 6, 12),
-        new THREE.MeshStandardMaterial({
-          color,
-          emissive: color,
-          emissiveIntensity: 0.3,
-          roughness: 0.35,
-        })
+        new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.3, roughness: 0.35 })
       );
       body.position.y = 1.05;
       body.castShadow = true;
       grp.add(body);
-
       const visor = new THREE.Mesh(
         new THREE.SphereGeometry(0.26, 12, 10),
         new THREE.MeshBasicMaterial({ color: 0xffffff })
       );
       visor.position.set(0, 1.35, 0.3);
       grp.add(visor);
-
       const label = createLabelSprite(ag.name, ag.color || "#38bdf8");
       label.scale.set(4.1, 0.92, 1);
       label.position.set(0, 2.45, 0);
@@ -718,8 +627,44 @@ function syncEgabotMeshes(egabots) {
   });
 }
 
-// --- Işık Profili Uygulayıcı ---
+function gatherAgentsAtRectorate() {
+  const entries = Array.from(agentMeshes.values());
+  entries.forEach((entry, idx) => {
+    const a = (idx / Math.max(1, entries.length)) * Math.PI * 2;
+    entry.target.set(Math.cos(a) * 9.2, 0, Math.sin(a) * 9.2);
+  });
+  focusCameraOn(0, 0);
+}
+
+function disperseAgentsToSocialVenues() {
+  const venues = ["Cami", "OMEGA Cafe", "OMEGA Restaurant"];
+  const entries = Array.from(agentMeshes.values());
+  entries.forEach((entry, idx) => {
+    const venueName = venues[idx % venues.length];
+    const loc = buildingLocations.get(venueName) || new THREE.Vector3(0, 0, 0);
+    const a = idx * 1.4;
+    entry.target.set(loc.x + Math.cos(a) * 4.8, 0, loc.z + Math.sin(a) * 4.8);
+  });
+}
+
+// --- Işık ve Sesli Anons (0 Maliyet Web Speech API) ---
 const btnLighting = document.getElementById("btn-lighting");
+const btnVoice = document.getElementById("btn-voice");
+let voiceEnabled = false;
+
+function speakOverwatch(text) {
+  if (!voiceEnabled || !("speechSynthesis" in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text.slice(0, 180));
+    utter.lang = "tr-TR";
+    utter.rate = 0.96;
+    utter.pitch = 0.82;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // Sessizce geç
+  }
+}
 
 function applyLightingPreset(key) {
   const p = LIGHTING_PRESETS[key];
@@ -733,44 +678,19 @@ function applyLightingPreset(key) {
   sunLight.position.set(...p.sunPos);
   lampHeadMat.emissiveIntensity = p.lampEmissive;
   coreGlow.intensity = p.coreIntensity;
-  if (btnLighting) btnLighting.textContent = `Işık: ${p.label}`;
+  btnLighting.textContent = `Işık: ${p.label}`;
 }
 applyLightingPreset(PRESET_ORDER[currentPresetIdx]);
 
-if (btnLighting) {
-  btnLighting.addEventListener("click", () => {
-    currentPresetIdx = (currentPresetIdx + 1) % PRESET_ORDER.length;
-    applyLightingPreset(PRESET_ORDER[currentPresetIdx]);
-  });
-}
+btnLighting.addEventListener("click", () => {
+  currentPresetIdx = (currentPresetIdx + 1) % PRESET_ORDER.length;
+  applyLightingPreset(PRESET_ORDER[currentPresetIdx]);
+});
 
-// --- Raycasting (Tıklayarak İnceleme) ---
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
-
-renderer.domElement.addEventListener("pointerdown", async (ev) => {
-  pointer.x = (ev.clientX / window.innerWidth) * 2 - 1;
-  pointer.y = -(ev.clientY / window.innerHeight) * 2 + 1;
-  raycaster.setFromCamera(pointer, camera);
-  const hits = raycaster.intersectObjects(clickableObjects, false);
-  if (!hits.length) return;
-
-  const { type, payload } = hits[0].object.userData || {};
-  if (type === "building") {
-    setOverwatchText(
-      `[TESİS: ${payload.name}] ${payload.description} (İnşa: ${payload.built_by})`
-    );
-  } else if (type === "egabot") {
-    try {
-      const res = await fetch(`/api/egabots/${encodeURIComponent(payload.name)}/memory`);
-      const data = await res.json();
-      setOverwatchText(
-        `[${payload.name} | ${payload.tag} | Konum: ${payload.current_location}]\n${data.recent_memory || payload.domain}`
-      );
-    } catch {
-      setOverwatchText(`[${payload.name}] ${payload.domain}`);
-    }
-  }
+btnVoice.addEventListener("click", () => {
+  voiceEnabled = !voiceEnabled;
+  btnVoice.textContent = voiceEnabled ? "Ses: Açık" : "Ses: Kapalı";
+  if (voiceEnabled) speakOverwatch("OMEGA Core sesli anons sistemi etkinleştirildi.");
 });
 
 // --- Animasyon Döngüsü ---
@@ -778,16 +698,19 @@ const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   const t = clock.getElapsedTime();
-
-  if (rotatingCoreRing) {
-    rotatingCoreRing.rotation.z = t * 0.35;
-  }
+  if (rotatingCoreRing) rotatingCoreRing.rotation.z = t * 0.35;
 
   for (const entry of agentMeshes.values()) {
     entry.group.position.lerp(entry.target, 0.035);
     entry.group.position.y = Math.sin(t * 2.4 + entry.phase) * 0.11;
   }
 
+  if (cameraFocusTarget) {
+    controls.target.lerp(cameraFocusTarget, 0.08);
+    if (controls.target.distanceTo(cameraFocusTarget) < 0.15) {
+      cameraFocusTarget = null;
+    }
+  }
   controls.update();
   renderer.render(scene, camera);
 }
@@ -799,7 +722,7 @@ window.addEventListener("resize", () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// --- HUD ve API Entegrasyonu ---
+// --- HUD Elemanları ve Sekme Kontrolü ---
 const overwatchTextEl = document.getElementById("overwatch-text");
 const telemetryEl = document.getElementById("model-telemetry");
 const quotaPill = document.getElementById("quota-pill");
@@ -809,13 +732,22 @@ const agentListEl = document.getElementById("agent-list");
 const agentCountLabel = document.getElementById("agent-count-label");
 const councilLogsEl = document.getElementById("council-logs");
 const socialLogsEl = document.getElementById("social-logs");
+const telemetryBoxEl = document.getElementById("telemetry-box");
+const taskListEl = document.getElementById("task-list");
+const directAgentSelect = document.getElementById("direct-agent-select");
+const taskAgentSelect = document.getElementById("task-agent-select");
+const directInput = document.getElementById("direct-input");
+const directOutputEl = document.getElementById("direct-output");
+const pinRuleInput = document.getElementById("pin-rule-input");
 const councilInput = document.getElementById("council-input");
-const btnSendCouncil = document.getElementById("btn-send-council");
-const btnCatchUp = document.getElementById("btn-catchup");
-const btnWsAuth = document.getElementById("btn-ws-auth");
+const attachedFileChip = document.getElementById("attached-file-chip");
+const attachedFileLabel = document.getElementById("attached-file-label");
 
-function setOverwatchText(text) {
+let attachedFile = { name: "", excerpt: "" };
+
+function setOverwatchText(text, announce = false) {
   overwatchTextEl.textContent = text;
+  if (announce) speakOverwatch(text);
 }
 
 function escapeHtml(str) {
@@ -825,7 +757,111 @@ function escapeHtml(str) {
     .replace(/>/g, "&gt;");
 }
 
+function switchTab(tabName) {
+  document.querySelectorAll(".tab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tabName);
+  });
+  document.querySelectorAll(".tab-pane").forEach((p) => {
+    p.classList.toggle("active", p.id === `tab-${tabName}`);
+  });
+}
+
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+});
+
+async function openDirectAgent(agentName) {
+  switchTab("direct");
+  if (directAgentSelect.querySelector(`option[value="${agentName}"]`)) {
+    directAgentSelect.value = agentName;
+  }
+  const entry = agentMeshes.get(agentName);
+  if (entry) focusCameraOn(entry.group.position.x, entry.group.position.z);
+
+  try {
+    const res = await fetch(`/api/egabots/${encodeURIComponent(agentName)}/memory`);
+    const data = await res.json();
+    const pinnedHtml = (data.pinned_rules || [])
+      .map((r) => `<div style="color:#6ee7b7;font-size:10.5px;">${escapeHtml(r)}</div>`)
+      .join("");
+    setOverwatchText(`[${agentName} | Konum: ${data.egabot.current_location}]\n${data.recent_memory || data.egabot.domain}`);
+    directOutputEl.innerHTML = `
+      <div class="log-entry">
+        <div class="log-meta"><span>${escapeHtml(agentName)} · 1:1 HAZIR</span><span>KATMAN 2</span></div>
+        <div style="margin-bottom:4px;color:#cbd5e1;">${escapeHtml(data.egabot.domain)}</div>
+        ${pinnedHtml}
+      </div>`;
+  } catch {
+    setOverwatchText(`[${agentName}] 1:1 oturum hazır.`);
+  }
+}
+
+// --- Raycasting (Bina & Egabot Tıklama) ---
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+
+renderer.domElement.addEventListener("pointerdown", (ev) => {
+  pointer.x = (ev.clientX / window.innerWidth) * 2 - 1;
+  pointer.y = -(ev.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(clickableObjects, false);
+  if (!hits.length) return;
+
+  const { type, payload } = hits[0].object.userData || {};
+  if (type === "building") {
+    focusCameraOn(payload.pos_x, payload.pos_z);
+    setOverwatchText(`[TESİS: ${payload.name}] ${payload.description} (İnşa: ${payload.built_by})`);
+    const mappedAgent = BUILDING_TO_AGENT[payload.name];
+    if (mappedAgent) openDirectAgent(mappedAgent);
+  } else if (type === "egabot") {
+    openDirectAgent(payload.name);
+  }
+});
+
+// --- Sürükle-Bırak Dosya / PDF / Kod Okuyucu ---
+const dropOverlay = document.getElementById("drop-overlay");
+window.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  dropOverlay.classList.add("visible");
+});
+window.addEventListener("dragleave", (e) => {
+  if (e.relatedTarget === null) dropOverlay.classList.remove("visible");
+});
+window.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  dropOverlay.classList.remove("visible");
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  setOverwatchText(`Dosya çözümleniyor: ${file.name}...`);
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const b64 = String(reader.result).split(",")[1] || "";
+    try {
+      const res = await fetch("/api/extract-file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: file.name, content_base64: b64 }),
+      });
+      const data = await res.json();
+      attachedFile = { name: data.filename, excerpt: data.excerpt };
+      attachedFileLabel.textContent = `${data.filename} (${data.chars_used} kar.)`;
+      attachedFileChip.classList.add("visible");
+      setOverwatchText(`Dosya bağlandı: ${data.filename} (${data.chars_used} karakter özeti hazır).`);
+    } catch (err) {
+      setOverwatchText(`Dosya okunamadı: ${err.message}`);
+    }
+  };
+  reader.readAsDataURL(file);
+});
+
+document.getElementById("btn-clear-file").addEventListener("click", () => {
+  attachedFile = { name: "", excerpt: "" };
+  attachedFileChip.classList.remove("visible");
+});
+
+// --- HUD Çizimi ---
 function renderHUD(state) {
+  latestState = state;
   telemetryEl.textContent =
     `MODEL: ${state.llm.last_model_used} | ÇAĞRI: ${state.llm.total_api_calls} | TOKEN: ${state.llm.total_tokens_used} | YASAK: gemini-3.8-flash`;
 
@@ -833,6 +869,7 @@ function renderHUD(state) {
   parcelPill.textContent = `PARSEL: ${state.occupied_parcels}/${state.total_parcels}`;
   agentCountLabel.textContent = `${state.active_count} / ${state.max_egabots}`;
 
+  const btnWsAuth = document.getElementById("btn-ws-auth");
   if (state.workspace.connected) {
     wsPill.textContent = "WORKSPACE: AKTİF";
     wsPill.className = "pill active";
@@ -845,6 +882,18 @@ function renderHUD(state) {
     btnWsAuth.disabled = false;
   }
 
+  // Select listelerini koruyarak güncelle
+  const prevDirect = directAgentSelect.value;
+  const prevTaskAg = taskAgentSelect.value;
+  const optionsHtml = state.egabots
+    .map((a) => `<option value="${escapeHtml(a.name)}">${escapeHtml(a.name)}</option>`)
+    .join("");
+  directAgentSelect.innerHTML = optionsHtml;
+  taskAgentSelect.innerHTML = `<option value="OMEGA-Core">OMEGA-Core</option>${optionsHtml}`;
+  if (prevDirect) directAgentSelect.value = prevDirect;
+  if (prevTaskAg) taskAgentSelect.value = prevTaskAg;
+
+  // Egabot listesi
   agentListEl.innerHTML = state.egabots
     .map(
       (ag) => `
@@ -858,16 +907,11 @@ function renderHUD(state) {
       </div>`
     )
     .join("");
-
   agentListEl.querySelectorAll(".agent-item").forEach((el) => {
-    el.addEventListener("click", async () => {
-      const name = el.dataset.agent;
-      const res = await fetch(`/api/egabots/${encodeURIComponent(name)}/memory`);
-      const data = await res.json();
-      setOverwatchText(`[${name}] ${data.recent_memory || data.egabot.domain}`);
-    });
+    el.addEventListener("click", () => openDirectAgent(el.dataset.agent));
   });
 
+  // Meclis günlükleri (+ Görev Ekle + Workspace Doc/Taslak)
   if (!state.council_logs.length) {
     councilLogsEl.innerHTML =
       '<div class="log-entry">Henüz Rektörlük Meclisi oturumu yapılmadı. Soldaki panelden ilk görevi gönderin.</div>';
@@ -879,33 +923,135 @@ function renderHUD(state) {
           .slice(0, 4)
           .map(
             ([k, v]) =>
-              `<div style="margin-top:4px;font-size:11px;color:#cbd5e1;"><strong>${escapeHtml(k)}:</strong> ${escapeHtml(v)}</div>`
+              `<div style="margin-top:3px;font-size:11px;color:#cbd5e1;"><strong>${escapeHtml(k)}:</strong> ${escapeHtml(v)}</div>`
+          )
+          .join("");
+        const actions = log.council_response?.action_items || [];
+        const actHtml = actions
+          .slice(0, 4)
+          .map(
+            (item) => `
+            <div class="action-row">
+              <span>• ${escapeHtml(item)}</span>
+              <button class="btn sm btn-add-action" data-title="${escapeHtml(item)}" data-log="${log.id}">+ Görev</button>
+            </div>`
           )
           .join("");
         return `
           <div class="log-entry">
-            <div class="log-meta">#${log.id} · ${escapeHtml(log.model_used)} · ${log.tokens_used} tok${log.workspace_used ? " · WS" : ""}</div>
+            <div class="log-meta">
+              <span>#${log.id} · ${escapeHtml(log.model_used)} · ${log.tokens_used} tok</span>
+              <span>
+                <button class="btn sm btn-ws-export" data-log="${log.id}" data-mode="doc">Doc</button>
+                <button class="btn sm btn-ws-export" data-log="${log.id}" data-mode="draft">Taslak</button>
+              </span>
+            </div>
             <div style="color:#fdba74;margin-bottom:4px;"><strong>Karar:</strong> ${escapeHtml(log.omega_verdict)}</div>
-            <div style="font-size:10.5px;color:#94a3b8;"><strong>Forums Önergesi:</strong> ${escapeHtml(log.forums_proposal)}</div>
+            <div style="font-size:10.5px;color:#94a3b8;"><strong>Forums:</strong> ${escapeHtml(log.forums_proposal)}</div>
             ${opHtml}
+            ${actHtml}
           </div>`;
       })
       .join("");
+
+    councilLogsEl.querySelectorAll(".btn-add-action").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await fetch("/api/tasks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: btn.dataset.title,
+            assigned_egabot: "OMEGA-Core",
+            source_council_id: Number(btn.dataset.log),
+          }),
+        });
+        setOverwatchText(`Görev panosuna eklendi: ${btn.dataset.title}`);
+        await refreshState();
+        switchTab("tasks");
+      });
+    });
+
+    councilLogsEl.querySelectorAll(".btn-ws-export").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const res = await fetch("/api/workspace/export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ log_id: Number(btn.dataset.log), mode: btn.dataset.mode }),
+        });
+        const data = await res.json();
+        setOverwatchText(data.message || "Workspace aktarımı tamamlandı.");
+      });
+    });
   }
 
+  // Görevler
+  const tasks = state.tasks || [];
+  if (!tasks.length) {
+    taskListEl.innerHTML =
+      '<div class="log-entry">Henüz görev yok. Yukarıdan ekle veya Meclis kararlarındaki "+ Görev" düğmesine tıkla.</div>';
+  } else {
+    taskListEl.innerHTML = tasks
+      .map(
+        (t) => `
+        <div class="task-row ${t.status === "done" ? "done" : ""}">
+          <label style="display:flex;align-items:center;gap:7px;cursor:pointer;flex:1;">
+            <input type="checkbox" class="task-toggle" data-id="${t.id}" ${t.status === "done" ? "checked" : ""} />
+            <span>
+              <strong>${escapeHtml(t.title)}</strong>
+              <div style="font-size:10px;color:#94a3b8;">${escapeHtml(t.assigned_egabot)}</div>
+            </span>
+          </label>
+          <button class="btn sm task-del" data-id="${t.id}">Sil</button>
+        </div>`
+      )
+      .join("");
+
+    taskListEl.querySelectorAll(".task-toggle").forEach((cb) => {
+      cb.addEventListener("change", async () => {
+        await fetch(`/api/tasks/${cb.dataset.id}/toggle`, { method: "POST" });
+        await refreshState();
+      });
+    });
+    taskListEl.querySelectorAll(".task-del").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await fetch(`/api/tasks/${btn.dataset.id}`, { method: "DELETE" });
+        await refreshState();
+      });
+    });
+  }
+
+  // Sosyal yaşam
   if (!state.social_chats.length) {
-    socialLogsEl.innerHTML =
-      '<div class="log-entry">Sosyal mekanlarda henüz kayıt yok. Catch-Up veya mekan düğmelerini kullanın.</div>';
+    socialLogsEl.innerHTML = '<div class="log-entry">Sosyal mekanlarda henüz kayıt yok.</div>';
   } else {
     socialLogsEl.innerHTML = state.social_chats
       .map(
         (chat) => `
         <div class="log-entry">
-          <div class="log-meta">${escapeHtml(chat.venue)} · ${escapeHtml((chat.participants || []).join(" & "))}</div>
+          <div class="log-meta"><span>${escapeHtml(chat.venue)}</span><span>${escapeHtml((chat.participants || []).join(" & "))}</span></div>
           <div>${escapeHtml(chat.dialogue)}</div>
         </div>`
       )
       .join("");
+  }
+
+  // Günlük model telemetri tablosu
+  const tel = state.telemetry || [];
+  if (!tel.length) {
+    telemetryBoxEl.innerHTML = '<div class="log-entry">Bugün henüz uzak API çağrısı yapılmadı.</div>';
+  } else {
+    telemetryBoxEl.innerHTML = `
+      <table class="telemetry-table">
+        <thead><tr><th>Model</th><th>OK</th><th>429/Hata</th><th>Tok</th></tr></thead>
+        <tbody>
+          ${tel
+            .map(
+              (r) =>
+                `<tr><td>${escapeHtml(r.model_used)}</td><td style="color:#6ee7b7">${r.ok_calls}</td><td style="color:#fb7185">${r.fallback_errors}</td><td>${r.tokens}</td></tr>`
+            )
+            .join("")}
+        </tbody>
+      </table>`;
   }
 }
 
@@ -921,28 +1067,33 @@ async function refreshState() {
   }
 }
 
+// --- API Aksiyonları ---
+const btnSendCouncil = document.getElementById("btn-send-council");
 btnSendCouncil.addEventListener("click", async () => {
-  const prompt = councilInput.value.trim();
-  if (!prompt) return;
+  const rawPrompt = councilInput.value.trim();
+  if (!rawPrompt) return;
+  const finalPrompt = attachedFile.excerpt
+    ? `${rawPrompt}\n\n[Ek Dosya: ${attachedFile.name}]\n${attachedFile.excerpt}`
+    : rawPrompt;
+
   btnSendCouncil.disabled = true;
-  setOverwatchText("egabot-Forums bilimsel ön filtreden geçiriyor, ardından Rektörlük Meclisi toplanıyor...");
+  gatherAgentsAtRectorate();
+  setOverwatchText("egabot-Forums önerge hazırlıyor, tüm birimler Rektörlük Meydanı'nda toplanıyor...");
   try {
     const res = await fetch("/api/council", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt }),
+      body: JSON.stringify({ prompt: finalPrompt }),
     });
     const data = await res.json();
     let msg = data.omega_verdict || "Meclis oturumu tamamlandı.";
-    if (data.spawn_report?.created) {
-      msg += ` | YENİ ALT EGABOT: ${data.spawn_report.egabot.name}`;
-    }
-    if (data.building_report?.constructed) {
-      msg += ` | YENİ BİNA: ${data.building_report.building.name}`;
-    }
-    setOverwatchText(msg);
+    if (data.spawn_report?.created) msg += ` | YENİ ALT EGABOT: ${data.spawn_report.egabot.name}`;
+    if (data.building_report?.constructed) msg += ` | YENİ BİNA: ${data.building_report.building.name}`;
+    setOverwatchText(msg, true);
     councilInput.value = "";
     await refreshState();
+    switchTab("council");
+    setTimeout(disperseAgentsToSocialVenues, 6500);
   } catch (err) {
     setOverwatchText(`Hata: ${err.message}`);
   } finally {
@@ -950,9 +1101,103 @@ btnSendCouncil.addEventListener("click", async () => {
   }
 });
 
-btnCatchUp.addEventListener("click", async () => {
-  btnCatchUp.disabled = true;
-  setOverwatchText("Uyuyan Külliye Catch-Up motoru çalıştırılıyor (Katman 2 tek çağrı)...");
+// 1:1 Uzman Sohbeti
+const btnSendDirect = document.getElementById("btn-send-direct");
+btnSendDirect.addEventListener("click", async () => {
+  const agentName = directAgentSelect.value;
+  const message = directInput.value.trim();
+  if (!agentName || !message) return;
+
+  btnSendDirect.disabled = true;
+  setOverwatchText(`${agentName} ile 1:1 uzman oturumu yürütülüyor (Katman 2)...`);
+  try {
+    const res = await fetch("/api/direct-chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        egabot_name: agentName,
+        message,
+        file_name: attachedFile.name,
+        file_excerpt: attachedFile.excerpt,
+      }),
+    });
+    const data = await res.json();
+    const fileBox = data.suggested_file
+      ? `
+        <div style="margin-top:8px;">
+          <div class="log-meta">
+            <span>ÖNERİLEN DOSYA: ${escapeHtml(data.suggested_file.filename)}</span>
+            <button id="btn-approve-export" class="btn sm emerald">Onayla &amp; Kaydet (exports/)</button>
+          </div>
+          <pre class="code-preview">${escapeHtml(data.suggested_file.content)}</pre>
+        </div>`
+      : "";
+    directOutputEl.innerHTML =
+      `<div class="log-entry">
+        <div class="log-meta"><span>${escapeHtml(agentName)}</span><span>${escapeHtml(data.model_used)} · ${data.tokens_used} tok</span></div>
+        <div style="white-space:pre-wrap;">${escapeHtml(data.reply)}</div>
+        ${fileBox}
+      </div>` + directOutputEl.innerHTML;
+
+    if (data.suggested_file) {
+      const btnExport = document.getElementById("btn-approve-export");
+      btnExport?.addEventListener("click", async () => {
+        const expRes = await fetch("/api/export-file", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data.suggested_file),
+        });
+        const expData = await expRes.json();
+        setOverwatchText(`Dosya onaylandı ve kaydedildi: ${expData.path}`);
+        btnExport.disabled = true;
+        btnExport.textContent = "Kaydedildi ✓";
+      });
+    }
+    directInput.value = "";
+    await refreshState();
+  } catch (err) {
+    setOverwatchText(`1:1 Hata: ${err.message}`);
+  } finally {
+    btnSendDirect.disabled = false;
+  }
+});
+
+// Sabit Kural ([PINNED])
+document.getElementById("btn-pin-rule").addEventListener("click", async () => {
+  const agentName = directAgentSelect.value;
+  const rule = pinRuleInput.value.trim();
+  if (!agentName || !rule) return;
+  const res = await fetch(`/api/egabots/${encodeURIComponent(agentName)}/pin`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rule }),
+  });
+  const data = await res.json();
+  if (data.ok) {
+    pinRuleInput.value = "";
+    setOverwatchText(`${agentName} için kalıcı kural sabitlendi.`);
+    openDirectAgent(agentName);
+  }
+});
+
+// Görev Ekleme
+document.getElementById("btn-add-task").addEventListener("click", async () => {
+  const title = document.getElementById("task-title-input").value.trim();
+  if (!title) return;
+  await fetch("/api/tasks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title, assigned_egabot: taskAgentSelect.value }),
+  });
+  document.getElementById("task-title-input").value = "";
+  await refreshState();
+});
+
+// Catch-Up, Workspace Auth, Brifing & Sosyal Mekanlar
+document.getElementById("btn-catchup").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  setOverwatchText("Uyuyan Külliye Catch-Up motoru çalıştırılıyor...");
   try {
     const res = await fetch("/api/catchup", {
       method: "POST",
@@ -963,28 +1208,35 @@ btnCatchUp.addEventListener("click", async () => {
     setOverwatchText(data.passive_research_summary || data.message || "Catch-Up tamamlandı.");
     await refreshState();
   } finally {
-    btnCatchUp.disabled = false;
+    btn.disabled = false;
   }
 });
 
-btnWsAuth.addEventListener("click", async () => {
-  btnWsAuth.disabled = true;
-  setOverwatchText("Google Workspace OAuth akışı başlatılıyor...");
-  try {
-    const res = await fetch("/api/workspace/auth", { method: "POST" });
-    const data = await res.json();
-    setOverwatchText(data.message || "Workspace durumu güncellendi.");
-    await refreshState();
-  } finally {
-    btnWsAuth.disabled = false;
-  }
+document.getElementById("btn-ws-auth").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  const res = await fetch("/api/workspace/auth", { method: "POST" });
+  const data = await res.json();
+  setOverwatchText(data.message || "Workspace güncellendi.");
+  await refreshState();
+  btn.disabled = false;
+});
+
+document.getElementById("btn-ws-briefing").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  const res = await fetch("/api/workspace/briefing", { method: "POST" });
+  const data = await res.json();
+  setOverwatchText(data.ok ? `HAFTALIK BRİFİNG:\n${data.briefing}` : data.message);
+  btn.disabled = false;
 });
 
 document.querySelectorAll(".venue-bar .btn").forEach((btn) => {
   btn.addEventListener("click", async () => {
     const venue = btn.dataset.venue;
     btn.disabled = true;
-    setOverwatchText(`${venue} dinleniyor (Katman 2)...`);
+    const loc = buildingLocations.get(venue);
+    if (loc) focusCameraOn(loc.x, loc.z);
     try {
       const res = await fetch("/api/social", {
         method: "POST",
@@ -999,5 +1251,101 @@ document.querySelectorAll(".venue-bar .btn").forEach((btn) => {
     }
   });
 });
+
+// --- Cmd+K Komut Paleti ---
+const cmdkModal = document.getElementById("cmdk-modal");
+const cmdkInput = document.getElementById("cmdk-input");
+const cmdkResults = document.getElementById("cmdk-results");
+
+function openCmdK() {
+  cmdkModal.classList.add("visible");
+  cmdkInput.value = "";
+  cmdkInput.focus();
+  renderCmdK("");
+}
+function closeCmdK() {
+  cmdkModal.classList.remove("visible");
+}
+
+document.getElementById("btn-cmdk").addEventListener("click", openCmdK);
+cmdkModal.addEventListener("click", (e) => {
+  if (e.target === cmdkModal) closeCmdK();
+});
+
+window.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    cmdkModal.classList.contains("visible") ? closeCmdK() : openCmdK();
+  } else if (e.key === "Escape") {
+    closeCmdK();
+  }
+});
+
+async function renderCmdK(query) {
+  const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+  const data = await res.json();
+  const items = [];
+
+  items.push({
+    label: "Işık Modunu Değiştir (Gündüz / Gün Batımı / Gece)",
+    tag: "KOMUT",
+    action: () => btnLighting.click(),
+  });
+  items.push({
+    label: "Rektörlük Meydanı'nda Toplan (3B Animasyon)",
+    tag: "KOMUT",
+    action: () => gatherAgentsAtRectorate(),
+  });
+  items.push({
+    label: "Egabot'ları Sosyal Mekanlara Dağıt",
+    tag: "KOMUT",
+    action: () => disperseAgentsToSocialVenues(),
+  });
+
+  (data.buildings || []).forEach((b) => {
+    items.push({
+      label: b.name,
+      tag: "BİNA",
+      action: () => {
+        focusCameraOn(b.pos_x, b.pos_z);
+        setOverwatchText(`[TESİS: ${b.name}] ${b.description}`);
+      },
+    });
+  });
+
+  (data.egabots || []).forEach((a) => {
+    items.push({
+      label: `${a.name} — 1:1 Uzman Oturumu`,
+      tag: "EGABOT",
+      action: () => openDirectAgent(a.name),
+    });
+  });
+
+  (data.memories || []).forEach((m) => {
+    items.push({
+      label: `${m.egabot}: ${m.snippet.slice(0, 75)}`,
+      tag: "HAFIZA",
+      action: () => {
+        setOverwatchText(`[HAFIZA | ${m.egabot}] ${m.snippet}`);
+        openDirectAgent(m.egabot);
+      },
+    });
+  });
+
+  cmdkResults.innerHTML = items
+    .map(
+      (it, idx) =>
+        `<div class="cmdk-item" data-idx="${idx}"><span>${escapeHtml(it.label)}</span><span class="cmdk-tag">${it.tag}</span></div>`
+    )
+    .join("");
+  cmdkResults.querySelectorAll(".cmdk-item").forEach((el) => {
+    el.addEventListener("click", () => {
+      items[Number(el.dataset.idx)].action();
+      closeCmdK();
+    });
+  });
+}
+
+cmdkInput.addEventListener("input", () => renderCmdK(cmdkInput.value));
 
 refreshState();
