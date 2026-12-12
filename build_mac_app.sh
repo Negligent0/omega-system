@@ -32,33 +32,10 @@ if [[ ! -f "${PROJECT_DIR}/.env" ]]; then
   echo "[OMEGA BUILD] .env dosyası .env.example üzerinden oluşturuldu."
 fi
 
-echo "[OMEGA BUILD] OMEGA logosu (Forums yazısı olmadan) .icns ikonuna dönüştürülüyor..."
-TMP_ICON_DIR="$(mktemp -d)"
-ICONSET_DIR="${TMP_ICON_DIR}/AppIcon.iconset"
-mkdir -p "$ICONSET_DIR"
-
-python3 "${PROJECT_DIR}/assets/generate_icon.py" "${TMP_ICON_DIR}/omega_icon_1024.png"
-MASTER_PNG="${TMP_ICON_DIR}/omega_icon_1024.png"
-
-if [[ ! -f "$MASTER_PNG" ]]; then
-  echo "[OMEGA BUILD] HATA: OMEGA ikonu üretilemedi."
-  rm -rf "$TMP_ICON_DIR"
-  exit 1
-fi
-
-for px in 16 32 128 256 512; do
-  sips -z "$px" "$px" "$MASTER_PNG" --out "${ICONSET_DIR}/icon_${px}x${px}.png" >/dev/null
-  px2=$((px * 2))
-  sips -z "$px2" "$px2" "$MASTER_PNG" --out "${ICONSET_DIR}/icon_${px}x${px}@2x.png" >/dev/null
-done
-
-iconutil -c icns "$ICONSET_DIR" -o "${TMP_ICON_DIR}/AppIcon.icns"
-
-echo "[OMEGA BUILD] ${APP_BUNDLE} paketi oluşturuluyor..."
+echo "[OMEGA BUILD] ${APP_BUNDLE} paketi ve OMEGA ikonu oluşturuluyor..."
 rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
-cp "${TMP_ICON_DIR}/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
-rm -rf "$TMP_ICON_DIR"
+python3 "${PROJECT_DIR}/assets/generate_icon.py" "${RESOURCES_DIR}/AppIcon.icns"
 
 cat > "${CONTENTS_DIR}/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
